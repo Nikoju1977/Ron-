@@ -297,6 +297,15 @@ html,body{height:100%;height:100dvh}#panel,#dotsPanel{height:100%;height:100dvh}
     <button class="icon-btn" id="panelClose" aria-label="Fermer les réglages">✕</button>
   </div>
   <p class="hint">RON choisit automatiquement une IA sans clé quand ton navigateur ou ton appareil la prend en charge. Sinon, il recherche Ollama, LM Studio et vLLM. Les API à clé restent facultatives et ne sont jamais activées pour te faire payer.</p>
+  <details id="codeCloud"><summary>Code Mode Pro Cloud · Studio Niko</summary>
+    <p class="hint">Prépare une mission de développement à transmettre à AutoCoder. Le dépôt doit être public. Ne saisis ni secret, ni code privé, ni donnée personnelle. Aucun agent cloud n’est lancé depuis RON ; AutoCoder demande une validation séparée et peut utiliser un quota payant.</p>
+    <div class="field"><label for="cloudRepo">Dépôt GitHub public</label><input id="cloudRepo" value="Nikoju1977/Ron-" maxlength="112" autocomplete="off"></div>
+    <div class="field"><label for="cloudMission">Mission</label><textarea id="cloudMission" rows="4" maxlength="1200" placeholder="Décris les améliorations à vérifier et tester."></textarea></div>
+    <label class="check"><input id="cloudConsent" type="checkbox"> J’autorise la transmission de cette mission à AutoCoder.</label>
+    <button class="btn" type="button" id="cloudLaunch">Préparer dans Code Mode Pro Cloud</button>
+    <p id="cloudStatus" class="hint" role="status">Aucune mission transmise.</p>
+    <a href="https://autocoder-studio-niko.vercel.app/code-mode-x.html" target="_blank" rel="noopener noreferrer">Ouvrir Code Mode Pro sans mission</a>
+  </details>
   <section id="freeEngines">
     <h3>IA GRATUITE · Agents spécialisés</h3>
     <p class="hint">Sans compte ni clé : RON privilégie l’IA native du navigateur ou, sur Android, un petit modèle sur processeur (WebAssembly, sans GPU). Un moteur local Ollama ou WebGPU peut aussi être utilisé. Le premier message peut télécharger environ 140 Mo en mode CPU ; les réponses peuvent être lentes.</p>
@@ -2755,6 +2764,17 @@ async function boot(){
   console.assert(extractWakeCommand('Salut Ron, explique la relativité') === 'explique la relativité', 'Wake KMP self-test failed');
   // Essential controls must work immediately, including while storage is
   // stalled, offline, private, or waiting on an IndexedDB upgrade.
+  $('cloudLaunch').addEventListener('click',()=>{
+    try{
+      const repo=$('cloudRepo').value.trim(),prompt=$('cloudMission').value.trim();
+      if(!$('cloudConsent').checked)throw Error('Autorise la transmission de la mission.');
+      if(!/^Nikoju1977\/[A-Za-z0-9_.-]{1,100}$/i.test(repo)||prompt.length<3||prompt.length>1200)throw Error('Dépôt Studio Niko et mission de 3 à 1200 caractères requis.');
+      const link='https://autocoder-studio-niko.vercel.app/code-mode-x.html#ron-mission='+encodeURIComponent(JSON.stringify({version:1,repo,prompt}));
+      const a=document.createElement('a');a.href=link;a.target='_blank';a.rel='noopener noreferrer';a.click();
+      $('cloudConsent').checked=false;
+      $('cloudStatus').textContent='Ouverture demandée. Relis et lance la mission dans AutoCoder. Aucun appel IA effectué par RON.';
+    }catch(error){$('cloudStatus').textContent=error.message;}
+  });
   $('settingsBtn').addEventListener('click',openPanel);
   $('panelClose').addEventListener('click',closePanel);
   $('textForm').addEventListener('submit',e=>{
