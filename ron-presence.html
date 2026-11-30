@@ -316,6 +316,7 @@ html,body{height:100%;height:100dvh}#panel,#dotsPanel{height:100%;height:100dvh}
       <option value="openrouter">OpenRouter · catalogue et modèles gratuits</option>
       <option value="groq">Groq · modèles hébergés</option>
       <option value="ollama">Ollama local</option>
+      <option value="openjarvis">OpenJarvis · IA personnelle locale</option>
       <option value="lmstudio">LM Studio local</option>
       <option value="vllm">vLLM local / serveur</option>
       <option value="llamacpp">llama.cpp · serveur local open source</option>
@@ -626,6 +627,7 @@ const PROVIDERS = {
   openrouter: { endpoint:'https://openrouter.ai/api/v1', model:'openrouter/free', needsKey:true },
   groq: { endpoint:'https://api.groq.com/openai/v1', model:'openai/gpt-oss-20b', needsKey:true },
   ollama: { endpoint: 'http://localhost:11434/v1', model: 'qwen3.5:4b', needsKey: false },
+  openjarvis: { endpoint:'http://127.0.0.1:8765/v1', model:'', needsKey:true },
   lmstudio: { endpoint: 'http://localhost:1234/v1', model: 'local-model', needsKey: false },
   vllm: { endpoint: 'http://localhost:8000/v1', model: 'Qwen/Qwen3-14B', needsKey: false },
   llamacpp: { endpoint:'http://localhost:8080/v1', model:'local-model', needsKey:false },
@@ -788,7 +790,7 @@ let netController=null;
 function cancelNetSearch(){if(netController){netController.abort();netController=null;}}
 function checkTurn(routing){ if (routing.turn !== undefined && routing.turn !== turnId) throw new Error('abort'); }
 
-function apiBase(){ return String(cfg.endpoint || '').trim().replace(/\/+$/, ''); }
+function apiBase(){ const value=String(cfg.endpoint || '').trim().replace(/\/+$/, ''); return cfg.provider==='openjarvis'?normalizeEndpoint('openjarvis',value):value; }
 function apiHeaders(stream=false){
   const h = { 'Content-Type':'application/json' };
   if (stream) h['Accept'] = 'text/event-stream';
@@ -913,7 +915,7 @@ async function fetchLLMJson(url, options={}, routing={}){
   const timer=setTimeout(()=>{timedOut=true;controller.abort();},LLM_TIMEOUT_MS);
   const cancel=setInterval(()=>{if(routing.turn!==undefined&&routing.turn!==turnId)controller.abort();},100);
   try{
-    const response=await fetch(url,{...options,signal:controller.signal});
+    const response=await fetch(url,{...options,redirect:'error',signal:controller.signal});
     let payload=null;
     try{payload=await response.json();}catch(error){if(controller.signal.aborted)throw error;}
     checkTurn(routing);
@@ -1008,7 +1010,7 @@ function enforceNoPaid(provider,endpoint,model,enabled=cfg.noPaid){
   let url;try{url=new URL(endpoint);}catch(e){throw Error('Adresse du moteur invalide.');}
   if(provider==='browser' && endpoint==='browser://local' && window.RONBrowserAI?.MODEL_IDS.has(model))return;
   const isLocal=['localhost','127.0.0.1','[::1]'].includes(url.hostname);
-  if(isLocal && ['ollama','lmstudio','vllm','llamacpp','custom'].includes(provider))return;
+  if(isLocal && ['ollama','lmstudio','vllm','llamacpp','custom','openjarvis'].includes(provider))return;
   if(provider==='openrouter' && url.origin==='https://openrouter.ai' && (model==='openrouter/free'||String(model).endsWith(':free')||isFreeModelId(model,engineScope(provider,endpoint))))return;
   throw Error('Mode zéro euro actif : seuls Ollama/local sur cet appareil et les modèles OpenRouter explicitement gratuits sont autorisés. Aucun appel payant envoyé.');
 }
@@ -1075,6 +1077,10 @@ async function chatOnce(messages, temperature=0.2, maxTokens=900, routing={}){
 }
 
 function chatStream(messages,onDelta,routing={}){
+  if(cfg.provider==='openjarvis')return (async()=>{
+    const result=await chatOnce(messages,0.35,1100,routing);
+    checkTurn(routing);onDelta(result);return result;
+  })();
   if(cfg.provider==='browser')return (async()=>{
     checkTurn(routing);
     enforceNoPaid(cfg.provider,apiBase(),cfg.model);
@@ -2471,6 +2477,10 @@ function normalizeEndpoint(provider,raw){
   }
   let url;try{url=new URL(value);}catch(e){throw new Error('Renseigne une adresse API complète.');}
   if(url.username||url.password||url.search||url.hash)throw new Error('L’adresse API ne doit contenir ni identifiant, ni paramètre, ni fragment.');
+  if(provider==='openjarvis'){
+    if(url.origin!=='http://127.0.0.1:8765'||url.pathname!=='/v1')throw Error('OpenJarvis : adresse locale fixe http://127.0.0.1:8765/v1 requise.');
+    return 'http://127.0.0.1:8765/v1';
+  }
   if(CLOUD_ENDPOINTS[provider]){
     const expected=new URL(CLOUD_ENDPOINTS[provider]);
     if(url.origin!==expected.origin || !['','/',expected.pathname].includes(url.pathname))throw new Error('Adresse attendue pour ce moteur : '+expected.href);
@@ -2549,6 +2559,7 @@ function showEngineHelp(){
     openrouter:'OpenRouter : une clé ouvre un catalogue de plusieurs éditeurs. Le filtre gratuit concerne le tarif des tokens annoncé, avec quotas et disponibilité variables. Ron demande des fournisseurs sans collecte de données ; certains modèles peuvent donc être indisponibles.',
     groq:'Groq : modèles hébergés, clé et limites propres à ton compte. Le catalogue permet de voir les identifiants actuellement proposés.',
     ollama:'Ollama doit être installé et lancé sur l’appareil visé. localhost désigne cet appareil, pas ton ordinateur depuis ton téléphone. Télécharge d’abord un modèle, puis actualise le catalogue.',
+    openjarvis:'OpenJarvis : démarre le serveur authentifié sur 127.0.0.1:8765 avec un moteur local Ollama et l’agent simple. Saisis son jeton local, actualise les modèles, puis Enregistrer et tester. Les agents RON restent responsables de la planification. Aucune installation automatique. CORS peut bloquer la PWA.',
     lmstudio:'LM Studio : démarre le serveur local et charge un modèle. Cette application est un outil local distinct ; elle n’est pas présentée comme un logiciel open source.',
     vllm:'vLLM : serveur open source à installer sur une machine adaptée. Connecte son API compatible et charge le catalogue.',
     llamacpp:'llama.cpp (ggml-org) : serveur open source de modèles GGUF compatible API OpenAI, sur ton ordinateur local. Démarre llama-server avec un modèle chargé et vérifie http://localhost:8080/v1/models. La PWA sur smartphone ne voit pas directement le localhost du PC.',
@@ -2556,8 +2567,8 @@ function showEngineHelp(){
   };
   $('engineHelp').textContent=help[provider]||'';
   $('freeOnlyRow').hidden=provider!=='openrouter';
-  $('localGuide').hidden=!['ollama','lmstudio','vllm','llamacpp','custom'].includes(provider);
-  $('endpointIn').readOnly=provider==='browser';
+  $('localGuide').hidden=!['ollama','lmstudio','vllm','llamacpp','custom','openjarvis'].includes(provider);
+  $('endpointIn').readOnly=['browser','openjarvis'].includes(provider);
   $('keyIn').disabled=provider==='browser';
   $('refreshModelsBtn').disabled=provider==='browser';
 }
@@ -2586,7 +2597,7 @@ async function autoConfigure(mode='startup'){
  const auto=window.RONAutoEngine;
  if(!auto)return;
  const btn=$('autoDetectBtn'),token=++autoProbeToken,revision=draftRevision;
- if(mode==='startup'&&!cfg.autoEngine)return;
+ if(mode==='startup'&&(!cfg.autoEngine||cfg.provider==='openjarvis'))return;
  if(btn)btn.disabled=true;
  autoStatus('RON recherche Ollama, LM Studio, vLLM et llama.cpp sur localhost…');
  let report;
