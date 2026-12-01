@@ -29,10 +29,12 @@ jobs:
           set -euo pipefail
           root="$RUNNER_TEMP/ron-agent"
           model_repo=bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF
-          filename=Qwen3-4B-Instruct-2507-Q4_K_M.gguf
-          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 60 "https://huggingface.co/api/models/$model_repo?blobs=true" -o "$root/model.json"
-          rev="$(jq -er '.sha | select(test("^[a-f0-9]{40}$"))' "$root/model.json")"
-          digest="$(jq -er --arg file "$filename" '.siblings[] | select(.rfilename==$file) | .lfs.sha256 | select(test("^[a-f0-9]{64}$"))' "$root/model.json")"
+          filename=Qwen_Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' --max-time 60 "https://huggingface.co/api/models/$model_repo?blobs=true" -o "$root/model.json"
+          rev="$(jq -er '.sha | strings | select(test("^[a-f0-9]{40}$"))' "$root/model.json")" || { echo "::error::Model API returned no valid immutable revision"; exit 1; }
+          # Query the immutable tree rather than trusting a mutable branch or README file list.
+          curl -fsSL --retry 2 --proto '=https' --proto-redir '=https' --max-time 60 "https://huggingface.co/api/models/$model_repo/tree/$rev?recursive=true&expand=true" -o "$root/tree.json"
+          digest="$(jq -er --arg file "$filename" '[.[] | select(.type=="file" and .path==$file) | (.lfs.oid // .lfs.sha256 // "") | sub("^sha256:";"") | select(test("^[a-f0-9]{64}$"))] | if length==1 then .[0] else error("Expected exactly one SHA256 for "+$file) end' "$root/tree.json")" || { echo "::error::Missing verified LFS SHA256 for $filename"; exit 1; }
           echo "Model source: $model_repo revision $rev SHA256 $digest"
           curl -fsSL --proto '=https' --proto-redir '=https' --max-time 600 --max-filesize 4000000000 "https://huggingface.co/$model_repo/resolve/$rev/$filename" -o "$root/model.gguf"
           echo "$digest  $root/model.gguf" | sha256sum -c
