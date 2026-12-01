@@ -46,7 +46,7 @@ jobs:
           llama="$(find "$root/llama" -type f -name llama-server -print -quit)"
           test -x "$opencode"; test -x "$llama"
           # No repository checkout, GitHub token, remote model credentials or sensitive data.
-          env -i HOME="$root/home" PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$llama")" "$llama" -m "$root/model.gguf" --alias ron-local --host 127.0.0.1 --port 18765 --jinja -c 16384 -t 4 -ngl 0 > "$root/llama.log" 2>&1 &
+          env -i HOME="$root/home" PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$llama")" "$llama" -m "$root/model.gguf" --alias ron-local --host 127.0.0.1 --port 18765 --jinja --reasoning off --reasoning-format none -c 16384 -t 4 -ngl 0 > "$root/llama.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           ready=false
@@ -58,9 +58,9 @@ jobs:
           test "$ready" = true
           echo "Local model server ready"
           # Probe real tool calling directly, independently of OpenCode's agent loop.
-          curl -fsS --max-time 180 http://127.0.0.1:18765/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"ron-local","messages":[{"role":"user","content":"Call the probe tool with value 8. Do not answer in prose."}],"tools":[{"type":"function","function":{"name":"probe","description":"Record a numeric value","parameters":{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}}}],"tool_choice":"required","temperature":0,"max_tokens":128}' > "$root/probe.json"
-          jq -e '.choices[0].message.tool_calls | arrays | any(.function.name=="probe")' "$root/probe.json" || { echo "::error::Local model did not return a structured tool call"; jq -c '{finish:.choices[0].finish_reason,message:.choices[0].message}' "$root/probe.json"; exit 1; }
-          echo "Local structured tool call confirmed"
+          curl -fsS --max-time 180 http://127.0.0.1:18765/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"ron-local","messages":[{"role":"user","content":"Call the probe tool with value 8. Do not answer in prose."}],"tools":[{"type":"function","function":{"name":"probe","description":"Record a numeric value","parameters":{"type":"object","properties":{"value":{"type":"integer"}},"required":["value"]}}}],"tool_choice":"auto","temperature":0,"max_tokens":256}' > "$root/probe.json"
+          jq -e '.choices[0].message.tool_calls | arrays | any(.function.name=="probe" and ((.function.arguments | fromjson? | .value)==8))' "$root/probe.json" || { echo "::error::Local model did not return a structured tool call"; jq -c '{finish:.choices[0].finish_reason,message:.choices[0].message}' "$root/probe.json"; exit 1; }
+          echo "Local structured tool call and correct argument confirmed"
           cat > "$root/home/opencode.json" <<'JSON'
           {
             "autoupdate": false,
