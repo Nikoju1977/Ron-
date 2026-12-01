@@ -1,0 +1,56 @@
+name: RON — isolated CLI smoke tests
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/agent-cli-smoke.yml'
+  workflow_dispatch:
+permissions: {}
+jobs:
+  cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: opencode
+            url: https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64-baseline.tar.gz
+            sha: 8443113b3f3dfebf8b0fa91c4377e5519a62b9231732d9344a5df001e4a852b3
+          - name: goose
+            url: https://github.com/aaif-goose/goose/releases/download/v1.61.1/goose-x86_64-unknown-linux-gnu.tar.gz
+            sha: f578c76447adf07f561201f1984318accc8f907f53e8bc07c350fe31b9c4264b
+          - name: gh
+            url: https://github.com/cli/cli/releases/download/v2.106.0/gh_2.106.0_linux_amd64.tar.gz
+            sha: a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033
+          - name: github-mcp-server
+            url: https://github.com/github/github-mcp-server/releases/download/v2.3.0/github-mcp-server_Linux_x86_64.tar.gz
+            sha: c420926e6a59bf29b18eb80c36f0f48fafb733c3c008bb1d487c294f4d3c6fd7
+    steps:
+      - name: Download official pinned artifact and verify SHA256
+        env:
+          URL: ${{ matrix.url }}
+          SHA: ${{ matrix.sha }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/ron-cli/bin" "$RUNNER_TEMP/ron-cli/home"
+          curl --fail --location --proto '=https' --proto-redir '=https' --retry 2 --max-time 180 "$URL" -o "$RUNNER_TEMP/ron-cli/archive.tar.gz"
+          echo "$SHA  $RUNNER_TEMP/ron-cli/archive.tar.gz" | sha256sum --check
+          tar --extract --gzip --file "$RUNNER_TEMP/ron-cli/archive.tar.gz" --directory "$RUNNER_TEMP/ron-cli/bin" --no-same-owner --no-same-permissions
+      - name: Execute version and capability checks without credentials
+        env:
+          CLI: ${{ matrix.name }}
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ron-cli"
+          executable="$(find "$root/bin" -type f -name "$CLI" -print -quit)"
+          test -n "$executable"
+          test -x "$executable"
+          cd "$root/home"
+          isolated() { timeout 40s env -i HOME="$root/home" PATH=/usr/bin:/bin LANG=C.UTF-8 CI=true OPENCODE_DISABLE_AUTOUPDATE=true OPENCODE_DISABLE_DEFAULT_PLUGINS=true "$executable" "$@"; }
+          case "$CLI" in
+            opencode) isolated --version; isolated serve --help; isolated run --help ;;
+            goose) isolated --version; isolated run --help ;;
+            gh) isolated --version; isolated repo fork --help; isolated pr merge --help ;;
+            github-mcp-server) isolated --help; isolated stdio --help ;;
+          esac
+          echo "CLI startup and command discovery passed; no inference, GitHub authentication or MCP session tested."
