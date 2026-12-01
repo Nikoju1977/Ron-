@@ -14,10 +14,12 @@ assert.doesNotThrow(()=>ctx.enforceNoPaid('openjarvis',ctx.apiBase(),'qwen3:1.7b
 cfg.endpoint='https://example.com/v1';
 assert.throws(()=>ctx.apiBase());
 assert.throws(()=>ctx.enforceNoPaid('openjarvis',cfg.endpoint,'qwen3:1.7b'));
-let handler,clicked=[];
+let handler,clicked=[],nativeHandlers={};
 const els={cloudRepo:{value:'Nikoju1977/Ron-'},cloudMission:{value:'Corriger les tests'},cloudConsent:{checked:false},cloudStatus:{},cloudLaunch:{addEventListener:(name,fn)=>{handler=fn;}}};
+for(const id of ['jarvisMemoryStats','jarvisMemorySearch','jarvisMemoryStore'])els[id]={addEventListener:(name,fn)=>{nativeHandlers[id]=fn;}};
 const cloudCtx=vm.createContext({$:id=>els[id],document:{createElement:()=>({click(){clicked.push({href:this.href,rel:this.rel,target:this.target});}})}});
 vm.runInContext(slice("  $('cloudLaunch').addEventListener", "  $('settingsBtn').addEventListener"),cloudCtx);
+assert.equal(Object.keys(nativeHandlers).length,3,'Native memory handlers must be registered');
 handler();assert.equal(clicked.length,0);
 els.cloudConsent.checked=true;els.cloudRepo.value='other/private';handler();assert.equal(clicked.length,0);
 els.cloudRepo.value='Nikoju1977/Ron-';handler();assert.equal(clicked.length,1);assert.equal(els.cloudConsent.checked,false);
