@@ -1,0 +1,93 @@
+name: RON — real OpenCode local inference
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/opencode-local-inference.yml'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: ron-local-inference-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  local-agent:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Fetch pinned CLI and local inference server
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ron-agent"
+          mkdir -p "$root/opencode" "$root/llama" "$root/home" "$root/work"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 180 https://github.com/anomalyco/opencode/releases/download/v1.19.6/opencode-linux-x64-baseline.tar.gz -o "$root/opencode.tgz"
+          echo "8443113b3f3dfebf8b0fa91c4377e5519a62b9231732d9344a5df001e4a852b3  $root/opencode.tgz" | sha256sum -c
+          tar -xzf "$root/opencode.tgz" -C "$root/opencode" --no-same-owner --no-same-permissions
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 180 https://github.com/ggml-org/llama.cpp/releases/download/b8301/llama-b8301-bin-ubuntu-x64.tar.gz -o "$root/llama.tgz"
+          echo "6eccc15bd3e854c263ca3b080ac3bed58c4158326482011d956d1e45ff0d15a5  $root/llama.tgz" | sha256sum -c
+          tar -xzf "$root/llama.tgz" -C "$root/llama" --no-same-owner --no-same-permissions
+      - name: Resolve immutable model revision and check LFS SHA256
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ron-agent"
+          model_repo=bartowski/Qwen_Qwen3-4B-Instruct-2507-GGUF
+          filename=Qwen3-4B-Instruct-2507-Q4_K_M.gguf
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 60 "https://huggingface.co/api/models/$model_repo?blobs=true" -o "$root/model.json"
+          rev="$(jq -er '.sha | select(test("^[a-f0-9]{40}$"))' "$root/model.json")"
+          digest="$(jq -er --arg file "$filename" '.siblings[] | select(.rfilename==$file) | .lfs.sha256 | select(test("^[a-f0-9]{64}$"))' "$root/model.json")"
+          echo "Model source: $model_repo revision $rev SHA256 $digest"
+          curl -fsSL --proto '=https' --proto-redir '=https' --max-time 600 --max-filesize 4000000000 "https://huggingface.co/$model_repo/resolve/$rev/$filename" -o "$root/model.gguf"
+          echo "$digest  $root/model.gguf" | sha256sum -c
+      - name: Run real local inference and independently verify code correction
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/ron-agent"
+          opencode="$(find "$root/opencode" -type f -name opencode -print -quit)"
+          llama="$(find "$root/llama" -type f -name llama-server -print -quit)"
+          test -x "$opencode"; test -x "$llama"
+          # No repository checkout, GitHub token, remote model credentials or sensitive data.
+          env -i HOME="$root/home" PATH=/usr/bin:/bin LD_LIBRARY_PATH="$(dirname "$llama")" "$llama" -m "$root/model.gguf" --alias ron-local --host 127.0.0.1 --port 18765 --jinja -c 16384 -t 4 -ngl 0 > "$root/llama.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          ready=false
+          for i in $(seq 1 90); do
+            if curl -fsS --max-time 2 http://127.0.0.1:18765/health >/dev/null 2>&1; then ready=true; break; fi
+            kill -0 "$server" || { tail -40 "$root/llama.log"; exit 1; }
+            sleep 2
+          done
+          test "$ready" = true
+          cat > "$root/home/opencode.json" <<'JSON'
+          {
+            "autoupdate": false,
+            "share": "disabled",
+            "enabled_providers": ["local"],
+            "model": "local/ron-local",
+            "small_model": "local/ron-local",
+            "provider": {
+              "local": {
+                "npm": "@ai-sdk/openai-compatible",
+                "name": "Local inference",
+                "options": {"baseURL": "http://127.0.0.1:18765/v1", "apiKey": "local-only"},
+                "models": {"ron-local": {"name": "Qwen3 local", "limit": {"context": 16384, "output": 2048}}}
+              }
+            },
+            "permission": {"*": "deny", "read": "allow", "glob": "allow", "grep": "allow", "edit": "allow", "external_directory": "deny", "bash": "deny", "webfetch": "deny", "websearch": "deny", "task": "deny"}
+          }
+          JSON
+          printf 'export function add(a, b) { return a - b; }\n' > "$root/work/calc.mjs"
+          # Independent tests are outside the agent workspace and never supplied to the model.
+          cat > "$root/verify.mjs" <<'JS'
+          import assert from 'node:assert/strict';
+          import { add } from './work/calc.mjs';
+          assert.equal(add(3, 5), 8);
+          assert.equal(add(-3, 5), 2);
+          assert.equal(add(0, 0), 0);
+          assert.equal(add(1.5, 2.5), 4);
+          JS
+          before="$(sha256sum "$root/verify.mjs")"
+          if node "$root/verify.mjs"; then echo 'Invalid fixture: baseline should fail'; exit 1; fi
+          cd "$root/work"
+          timeout 900 env -i HOME="$root/home" PATH=/usr/bin:/bin LANG=C.UTF-8 CI=true OPENCODE_CONFIG="$root/home/opencode.json" OPENCODE_DISABLE_AUTOUPDATE=true OPENCODE_DISABLE_DEFAULT_PLUGINS=true "$opencode" run --agent build --model local/ron-local --format json "Read calc.mjs. Its add function should return the sum of two numbers, but has a bug. Correct only calc.mjs using the edit or write tool. Do not execute shell commands. Finish after the edit." > "$root/events.jsonl"
+          test "$(sha256sum "$root/verify.mjs")" = "$before"
+          test "$(find "$root/work" -maxdepth 1 -type f -printf '%f\n' | sort)" = calc.mjs
+          node "$root/verify.mjs"
+          echo 'Real local OpenCode correction passed four independent assertions.'
+          echo 'This fixture does not establish full Studio Niko audit or OpenJarvis integration.'
