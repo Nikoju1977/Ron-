@@ -67,6 +67,28 @@ async function main(){
  assert.equal(english.text,'Étude scientifique indexée avec DOI.','English-only summaries fall back to French sources');
  const abort=new AbortController();abort.abort();
  await assert.rejects(()=>hub.run('météo demain',{net:source,signal:abort.signal}),/annulée/);
- console.log(JSON.stringify({passed:true,suite:'agent-hub',checks:25,unauthorizedExternalCalls:0,cloudLLMCalls:0}));
+ const jarvisRoot={};
+ vm.runInNewContext(fs.readFileSync('ron-agent-hub.js','utf8'),{window:jarvisRoot,URL,Object,AbortController,setTimeout,clearTimeout});
+ const callsNative=[];
+ const opts={provider:'openjarvis',endpoint:'http://127.0.0.1:8765/v1',key:'test-only',consent:true,text:'note test',fetcher:async(url,init)=>{
+   callsNative.push({url,init});const data=url.endsWith('/stats')?{entries:3,backend:'sqlite'}:url.endsWith('/search')?{results:[{content:'Texte <script> non exécutable'}]}:{status:'stored'};
+   return {ok:true,text:async()=>JSON.stringify(data)};
+ }};
+ const native=jarvisRoot.RONJarvisTools;
+ await assert.rejects(()=>native.run('store',{...opts,consent:false}),/explicitement/);
+ await assert.rejects(()=>native.run('search',{...opts,endpoint:'https://example.com/v1'}),/local/);
+ await assert.rejects(()=>native.run('shell_exec',opts),/non autorisé/);
+ assert.equal(callsNative.length,0);
+ assert.match(await native.run('stats',opts),/3 entrées/);
+ assert.match(await native.run('search',opts),/Texte <script>/);
+ assert.match(await native.run('store',opts),/enregistrée/);
+ assert.equal(callsNative.length,3);
+ assert.equal(callsNative[0].init.method,'GET');
+ assert.equal(callsNative[1].init.redirect,'error');
+ assert.deepEqual(JSON.parse(callsNative[1].init.body),{query:'note test',top_k:5});
+ assert.equal(callsNative[2].init.headers.Authorization,'Bearer test-only');
+ await assert.rejects(()=>native.run('store',{...opts,fetcher:async()=>({ok:true,text:async()=>'{"status":"unknown"}'})}),/non confirmé/);
+ await assert.rejects(()=>native.run('stats',{...opts,fetcher:async()=>({ok:false,status:401})}),/401/);
+ console.log(JSON.stringify({passed:true,suite:'agent-hub',unauthorizedExternalCalls:0,cloudLLMCalls:0,nativeMemoryMockCalls:3}));
 }
 main().catch(e=>{console.error(e);process.exit(1)});
