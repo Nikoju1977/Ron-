@@ -104,3 +104,45 @@ async function run(text,options={}){
 }
 root.RONAgentHub={plan,run,verify,SPECIALISTS};
 })(window);
+
+
+// Direct native OpenJarvis memory API, independent of LLM output.
+// No general-purpose URL or tool names, no automatic context injection.
+(function(root){
+'use strict';
+const BASE='http://127.0.0.1:8765/v1';
+const paths=Object.freeze({stats:'/memory/stats',search:'/memory/search',store:'/memory/store'});
+async function run(op,options={}){
+ if(!Object.hasOwn(paths,op))throw Error('Outil OpenJarvis non autorisé.');
+ if(options.provider!=='openjarvis'||options.endpoint!==BASE||typeof options.key!=='string'||!options.key.trim())throw Error('Enregistre d’abord le moteur OpenJarvis local authentifié dans RON.');
+ if(options.consent!==true)throw Error('Autorise explicitement cette opération locale.');
+ const input=String(options.text||'').trim();
+ if(op!=='stats'&&(!input||input.length>2000))throw Error('Saisis entre 1 et 2000 caractères.');
+ const init={method:op==='stats'?'GET':'POST',headers:{Authorization:'Bearer '+options.key,'Content-Type':'application/json'},credentials:'omit',redirect:'error',cache:'no-store'};
+ if(op==='search')init.body=JSON.stringify({query:input,top_k:5});
+ if(op==='store')init.body=JSON.stringify({content:input,metadata:{source:'RON'}});
+ const controller=new AbortController();init.signal=controller.signal;
+ const timer=setTimeout(()=>controller.abort(),15000);
+ try{
+  let response;
+  try{response=await options.fetcher(BASE+paths[op],init);}catch(e){throw Error('OpenJarvis local inaccessible : vérifie serveur, CORS et autorisation réseau.');}
+  if(!response.ok)throw Error('OpenJarvis a refusé l’opération (HTTP '+response.status+').');
+  const raw=await response.text();
+  if(raw.length>262144)throw Error('Réponse mémoire trop volumineuse.');
+  let data;try{data=JSON.parse(raw);}catch(e){throw Error('Réponse OpenJarvis non reconnue.');}
+  if(op==='stats'){
+   if(data?.status==='not_configured'||data?.backend==='none')throw Error('Mémoire OpenJarvis non configurée.');
+   if(!Number.isSafeInteger(data?.entries)||data.entries<0||typeof data.backend!=='string')throw Error('Statistiques mémoire non reconnues.');
+   return 'Mémoire : '+data.entries+' entrées · '+data.backend.slice(0,120);
+  }
+  if(op==='store'){
+   if(data?.status!=='stored')throw Error('Enregistrement non confirmé.');
+   return 'Note enregistrée dans la mémoire OpenJarvis.';
+  }
+  if(!Array.isArray(data?.results)||data.results.some(x=>typeof x?.content!=='string'))throw Error('Résultats mémoire non reconnus.');
+  if(!data.results.length)return 'Aucun résultat renvoyé par OpenJarvis (vérifie aussi l’état mémoire).';
+  return data.results.slice(0,5).map((x,i)=>(i+1)+'. '+x.content.slice(0,2000)).join('\n\n');
+ }finally{clearTimeout(timer);}
+}
+root.RONJarvisTools=Object.freeze({run});
+})(window);

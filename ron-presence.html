@@ -306,6 +306,15 @@ html,body{height:100%;height:100dvh}#panel,#dotsPanel{height:100%;height:100dvh}
     <p id="cloudStatus" class="hint" role="status">Aucune mission transmise.</p>
     <a href="https://autocoder-studio-niko.vercel.app/code-mode-x.html" target="_blank" rel="noopener noreferrer">Ouvrir Code Mode Pro sans mission</a>
   </details>
+  <details id="jarvisTools"><summary>OpenJarvis · outils et mémoire locale</summary>
+    <p class="hint">Utilise directement la mémoire OpenJarvis installée sur cet appareil, avec le moteur OpenJarvis enregistré dans RON. Aucun historique de conversation n’est envoyé automatiquement. La recherche peut afficher des données privées déjà indexées ; l’enregistrement est persistant dans OpenJarvis.</p>
+    <div class="field"><label for="jarvisMemoryText">Recherche ou note à conserver</label><textarea id="jarvisMemoryText" rows="4" maxlength="2000" autocomplete="off"></textarea></div>
+    <label class="check"><input type="checkbox" id="jarvisMemoryConsent"> J’autorise cette opération locale et, pour un enregistrement, la conservation du texte.</label>
+    <div class="row"><button class="btn ghost" type="button" id="jarvisMemoryStats">État mémoire</button><button class="btn ghost" type="button" id="jarvisMemorySearch">Rechercher</button><button class="btn ghost" type="button" id="jarvisMemoryStore">Enregistrer</button></div>
+    <p id="jarvisMemoryStatus" role="status" class="hint" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere">Aucune opération effectuée.</p>
+    <p class="hint">Le calculateur et l’agent natif peuvent être activés côté OpenJarvis avec un profil d’outils limité. Aucun accès au terminal, fichier ou compte externe n’est activé par RON.</p>
+    <a href="https://github.com/Nikoju1977/Ron-/blob/main/docs/OPENJARVIS-CODE-CLOUD.md" target="_blank" rel="noopener noreferrer">Guide de configuration des outils natifs</a>
+  </details>
   <section id="freeEngines">
     <h3>IA GRATUITE · Agents spécialisés</h3>
     <p class="hint">Sans compte ni clé : RON privilégie l’IA native du navigateur ou, sur Android, un petit modèle sur processeur (WebAssembly, sans GPU). Un moteur local Ollama ou WebGPU peut aussi être utilisé. Le premier message peut télécharger environ 140 Mo en mode CPU ; les réponses peuvent être lentes.</p>
@@ -2775,6 +2784,20 @@ async function boot(){
       $('cloudStatus').textContent='Ouverture demandée. Relis et lance la mission dans AutoCoder. Aucun appel IA effectué par RON.';
     }catch(error){$('cloudStatus').textContent=error.message;}
   });
+  for(const [id,op] of [['jarvisMemoryStats','stats'],['jarvisMemorySearch','search'],['jarvisMemoryStore','store']]){
+    $(id).addEventListener('click',async()=>{
+      const status=$('jarvisMemoryStatus'),consent=$('jarvisMemoryConsent');
+      const allowed=consent.checked;consent.checked=false;
+      const buttons=['jarvisMemoryStats','jarvisMemorySearch','jarvisMemoryStore'].map($);
+      buttons.forEach(b=>b.disabled=true);
+      status.textContent='Opération locale en cours…';
+      try{
+        const result=await window.RONJarvisTools.run(op,{provider:cfg.provider,endpoint:cfg.endpoint,key:cfg.key,consent:allowed,text:$('jarvisMemoryText').value,fetcher:window.fetch.bind(window)});
+        status.textContent=result;
+      }catch(error){status.textContent=error.message;}
+      finally{buttons.forEach(b=>b.disabled=false);}
+    });
+  }
   $('settingsBtn').addEventListener('click',openPanel);
   $('panelClose').addEventListener('click',closePanel);
   $('textForm').addEventListener('submit',e=>{
