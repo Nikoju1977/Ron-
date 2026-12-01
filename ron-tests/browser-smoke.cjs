@@ -255,7 +255,8 @@ async function main(){
   }));
   await cpuPage.goto('http://127.0.0.1:'+port+'/ron-presence.html',{waitUntil:'domcontentloaded',timeout:12000});
   await cpuPage.waitForFunction(()=>document.getElementById('providerSel')?.value==='browser'&&
-   document.getElementById('modelIn')?.value==='gemma3-270m-cpu',null,{timeout:11000});
+   document.getElementById('modelIn')?.value==='gemma3-270m-cpu'&&
+   /processeur|CPU/i.test(document.getElementById('autoEngineStatus')?.textContent||''),null,{timeout:15000});
   assert.match(await cpuPage.locator('#autoEngineStatus').innerText(),/processeur|CPU/i);
   assert(await cpuPage.locator('#noPaidChk').isChecked(),'CPU mode never enables a paid API');
   await cpuPage.locator('#textIn').fill('Bonjour RON');
