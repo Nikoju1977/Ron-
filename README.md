@@ -10,7 +10,13 @@ Un assistant multimodal et agentique qui privilégie les ressources locales, les
 
 [RON multimédia](index.html) · [RON Présence](ron-presence.html) · [Guide complet](README-RON-PRESENCE.md) · [English overview](#english-overview) · [Issues](https://github.com/Nikoju1977/Ron-/issues)
 
-> [Insérer ici un GIF de démonstration / Insert demo GIF here]
+## Maintenance et synthèse locale — 2 décembre 2026
+
+- [RON sur GitHub Pages](https://nikoju1977.github.io/Ron-/) : [publication GitHub réussie](https://github.com/Nikoju1977/Ron-/actions/runs/46795202407) au commit `20ced218`. Le workflow ne certifie pas toutes les fonctions sur chaque appareil.
+- [Pocket Voice](docs/pocket-voice.md) : export WAV français par un outil compagnon local. Pocket TTS doit être installé séparément ; le modèle et la voix doivent respecter leurs licences. Aucun branchement au bouton vocal PWA à ce stade.
+- Tests : `npm --prefix ron-tests install --ignore-scripts` puis `npm --prefix ron-tests test`.
+
+- Maintenance : [AutoCoder Studio Niko](https://github.com/Nikoju1977/AutoCoder-Studio-Niko), audit public et propositions soumises à validation.
 
 ## Pourquoi ce projet ?
 
