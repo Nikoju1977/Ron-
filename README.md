@@ -1,5 +1,19 @@
 # RON — Edge AI Companion · Studio Niko Design
 
+<p align="center"><img src="studio-niko-project-cover.svg" width="1200" alt="RON — illustration de l'identité graphique Studio Niko" /></p>
+
+**Utilisateurs et développeurs d'assistants** · Dialogue multimodal, bibliothèque locale et choix explicite du moteur.
+
+[RON](index.html) · [RON Présence](ron-presence.html) · [Pocket Voice](docs/pocket-voice.md) · [Contrôles GitHub](https://github.com/Nikoju1977/Ron-/actions)
+
+| Repères | État |
+| --- | --- |
+| Preuves | [Contrôle antérieur vérifié](https://github.com/Nikoju1977/Ron-/actions/runs/46796883765) — consulter la révision associée. |
+| Limites | Les moteurs et les permissions dépendent de l'environnement ; le nouveau moteur vocal local n'est pas branché à la PWA. |
+
+*La bannière est une illustration graphique, non une capture de l'application. Les droits et attributions restent ceux du dépôt.*
+
+
 **A modular French-language AI companion designed around browser inference, local knowledge and explicit network boundaries.**
 
 Un assistant multimodal et agentique qui privilégie les ressources locales, les moteurs légers et les sources explicites.
